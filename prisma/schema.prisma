@@ -1,0 +1,287 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model bids {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  product_id BigInt   @db.UnsignedBigInt
+  user_id    BigInt   @db.UnsignedBigInt
+  bid_amount Decimal  @db.Decimal(12, 2)
+  bid_time   DateTime @default(now()) @db.DateTime(0)
+  products   products @relation(fields: [product_id], references: [id], onUpdate: Restrict, map: "fk_bids_product")
+  users      users    @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "fk_bids_user")
+
+  @@index([product_id], map: "idx_bids_product")
+  @@index([product_id, bid_amount], map: "idx_bids_product_amount")
+  @@index([user_id], map: "idx_bids_user")
+}
+
+model categories {
+  id         BigInt     @id @default(autoincrement()) @db.UnsignedBigInt
+  name       String     @unique(map: "uq_categories_name") @db.VarChar(150)
+  created_at DateTime?  @default(now()) @db.DateTime(0)
+  updated_at DateTime?  @db.DateTime(0)
+  deleted_at DateTime?  @db.DateTime(0)
+  products   products[]
+}
+
+model coupons {
+  id             BigInt                @id @default(autoincrement()) @db.UnsignedBigInt
+  code           String                @unique(map: "uq_coupon_code") @db.VarChar(50)
+  discount_type  coupons_discount_type
+  discount_value Decimal               @db.Decimal(10, 2)
+  expiry_date    DateTime              @db.DateTime(0)
+  usage_limit    Int                   @default(1)
+  created_at     DateTime?             @default(now()) @db.DateTime(0)
+  updated_at     DateTime?             @db.DateTime(0)
+  deleted_at     DateTime?             @db.DateTime(0)
+  orders         orders[]
+}
+
+model inventory_logs {
+  id            BigInt                @id @default(autoincrement()) @db.UnsignedBigInt
+  product_id    BigInt                @db.UnsignedBigInt
+  change_amount Int
+  reason        inventory_logs_reason
+  created_at    DateTime?             @default(now()) @db.DateTime(0)
+  products      products              @relation(fields: [product_id], references: [id], onUpdate: Restrict, map: "fk_inventory_product")
+
+  @@index([product_id], map: "idx_inventory_product")
+}
+
+model order_items {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  order_id   BigInt   @db.UnsignedBigInt
+  product_id BigInt   @db.UnsignedBigInt
+  quantity   Int
+  unit_price Decimal  @db.Decimal(12, 2)
+  orders     orders   @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_orderitems_order")
+  products   products @relation(fields: [product_id], references: [id], onUpdate: Restrict, map: "fk_orderitems_product")
+
+  @@index([order_id], map: "idx_orderitems_order")
+  @@index([product_id], map: "idx_orderitems_product")
+}
+
+model orders {
+  id                       BigInt                 @id @default(autoincrement()) @db.UnsignedBigInt
+  user_id                  BigInt                 @db.UnsignedBigInt
+  coupon_id                BigInt?                @db.UnsignedBigInt
+  total_amount             Decimal                @db.Decimal(12, 2)
+  discount_amount          Decimal                @default(0.00) @db.Decimal(12, 2)
+  final_amount             Decimal                @db.Decimal(12, 2)
+  status                   orders_status          @default(pending)
+  created_at               DateTime?              @default(now()) @db.DateTime(0)
+  updated_at               DateTime?              @db.DateTime(0)
+  deleted_at               DateTime?              @db.DateTime(0)
+  stripe_payment_intent_id String?                @db.VarChar(255)
+  payment_status           orders_payment_status? @default(unpaid)
+  shipping_address_id      BigInt?                @db.UnsignedBigInt
+  shipped_at               DateTime?              @db.DateTime(0)
+  order_items              order_items[]
+  coupons                  coupons?               @relation(fields: [coupon_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_coupon")
+  shipping_address         user_addresses?        @relation("orders_shipping_address", fields: [shipping_address_id], references: [id], onUpdate: Restrict, map: "fk_orders_shipping_address")
+  users                    users                  @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "fk_orders_user")
+  payments                 payments[]
+
+  @@index([coupon_id], map: "fk_orders_coupon")
+  @@index([shipping_address_id], map: "idx_orders_shipping_address")
+  @@index([stripe_payment_intent_id], map: "idx_orders_payment_intent")
+  @@index([status], map: "idx_orders_status")
+  @@index([user_id], map: "idx_orders_user")
+}
+
+model payments {
+  id             BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
+  order_id       BigInt                  @db.UnsignedBigInt
+  payment_method payments_payment_method
+  amount         Decimal                 @db.Decimal(12, 2)
+  status         payments_status
+  payment_date   DateTime?               @default(now()) @db.DateTime(0)
+  orders         orders                  @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_payments_order")
+
+  @@index([order_id], map: "idx_payments_order")
+}
+
+model products {
+  id                  BigInt           @id @default(autoincrement()) @db.UnsignedBigInt
+  category_id         BigInt           @db.UnsignedBigInt
+  name                String           @db.VarChar(255)
+  description         String?          @db.Text
+  price               Decimal          @default(0.00) @db.Decimal(12, 2)
+  stock_quantity      Int              @default(0)
+  auction_start_price Decimal?         @db.Decimal(12, 2)
+  auction_min_step    Decimal?         @db.Decimal(12, 2)
+  auction_end_time    DateTime?        @db.DateTime(0)
+  status              products_status? @default(active)
+  created_at          DateTime?        @default(now()) @db.DateTime(0)
+  updated_at          DateTime?        @db.DateTime(0)
+  deleted_at          DateTime?        @db.DateTime(0)
+  current_highest_bid Decimal?         @db.Decimal(12, 2)
+  current_winner_id   BigInt?          @db.UnsignedBigInt
+  bid_version         Int              @default(0)
+  type                products_type    @default(fixed)
+  stock               Int?
+  image_url           String?          @db.VarChar(255)
+  bids                bids[]
+  inventory_logs      inventory_logs[]
+  order_items         order_items[]
+  product_images      product_images[]
+  users               users?           @relation(fields: [current_winner_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_current_winner")
+  categories          categories       @relation(fields: [category_id], references: [id], onUpdate: Restrict, map: "fk_products_category")
+
+  @@index([auction_end_time], map: "idx_products_auction")
+  @@index([category_id], map: "idx_products_category")
+  @@index([status], map: "idx_products_status")
+  @@index([current_winner_id], map: "fk_current_winner")
+  @@index([auction_end_time], map: "idx_products_auction_end")
+}
+
+model users {
+  id                  BigInt                @id @default(autoincrement()) @db.UnsignedBigInt
+  username            String                @unique(map: "uq_users_username") @db.VarChar(100)
+  email               String                @unique(map: "uq_users_email") @db.VarChar(150)
+  password_hash       String                @db.VarChar(255)
+  wallet_balance      Decimal               @default(0.00) @db.Decimal(12, 2)
+  role                users_role            @default(customer)
+  created_at          DateTime              @default(now()) @db.DateTime(0)
+  updated_at          DateTime?             @db.DateTime(0)
+  deleted_at          DateTime?             @db.DateTime(0)
+  bids                bids[]
+  orders              orders[]
+  products            products[]
+  refresh_tokens      refresh_tokens[]
+  user_addresses      user_addresses[]
+  wallet_transactions wallet_transactions[]
+}
+
+model refresh_tokens {
+  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  user_id    BigInt    @db.UnsignedBigInt
+  token_hash String    @db.VarChar(255)
+  expires_at DateTime  @db.DateTime(0)
+  revoked_at DateTime? @db.DateTime(0)
+  created_at DateTime  @default(now()) @db.DateTime(0)
+  updated_at DateTime? @db.DateTime(0)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_refresh_tokens_user")
+
+  @@index([user_id], map: "idx_refresh_tokens_user")
+  @@index([token_hash], map: "idx_refresh_tokens_token")
+}
+
+model wallet_transactions {
+  id          BigInt                     @id @default(autoincrement()) @db.UnsignedBigInt
+  user_id     BigInt                     @db.UnsignedBigInt
+  amount      Decimal                    @db.Decimal(12, 2)
+  type        wallet_transactions_type
+  status      wallet_transactions_status @default(pending)
+  description String?                    @db.VarChar(255)
+  created_at  DateTime                   @default(now()) @db.DateTime(0)
+  users       users                      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_wallet_user")
+
+  @@index([user_id], map: "idx_wallet_user")
+}
+
+model product_images {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  product_id BigInt   @db.UnsignedBigInt
+  image_url  String   @db.VarChar(500)
+  is_main    Boolean  @default(false)
+  sort_order Int      @default(0)
+  created_at DateTime @default(now()) @db.DateTime(0)
+  file_size  Int?
+  mime_type  String?  @db.VarChar(50)
+  products   products @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_product_images_product")
+
+  @@index([product_id], map: "idx_product_images_product_id")
+}
+
+model user_addresses {
+  id             BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  user_id        BigInt    @db.UnsignedBigInt
+  recipient_name String    @db.VarChar(150)
+  phone          String    @db.VarChar(30)
+  address_line1  String    @db.VarChar(255)
+  address_line2  String?   @db.VarChar(255)
+  subdistrict    String?   @db.VarChar(150)
+  district       String?   @db.VarChar(150)
+  province       String?   @db.VarChar(150)
+  postal_code    String?   @db.VarChar(20)
+  country        String    @default("Thailand") @db.VarChar(100)
+  is_default     Boolean   @default(false)
+  created_at     DateTime  @default(now()) @db.DateTime(0)
+  updated_at     DateTime? @db.DateTime(0)
+  deleted_at     DateTime? @db.DateTime(0)
+  orders         orders[]  @relation("orders_shipping_address")
+  users          users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_user_addresses_user")
+
+  @@index([user_id, is_default], map: "idx_user_addresses_default")
+  @@index([user_id], map: "idx_user_addresses_user")
+}
+
+enum coupons_discount_type {
+  fixed
+  percentage
+}
+
+enum payments_payment_method {
+  transfer
+  credit_card
+}
+
+enum inventory_logs_reason {
+  sale
+  restock
+  auction_win
+}
+
+enum payments_status {
+  completed
+  failed
+}
+
+enum users_role {
+  admin
+  customer
+}
+
+enum orders_status {
+  pending
+  paid
+  shipped
+  cancelled
+}
+
+enum products_status {
+  active
+  sold_out
+  auction_ended
+}
+
+enum orders_payment_status {
+  unpaid
+  processing
+  paid
+  failed
+}
+
+enum products_type {
+  fixed
+  auction
+}
+
+enum wallet_transactions_type {
+  deposit
+  withdraw
+  refund
+}
+
+enum wallet_transactions_status {
+  pending
+  completed
+  failed
+}
